@@ -24,7 +24,7 @@ type Member struct {
 	Incarnation  int          // A counter to differentiate between node restarts.
 	Status       MemberStatus // The current health status of the node.
 	LastUpdated  time.Time    // Timestamp of the last known heartbeat or update.
-	SuspectTimer *time.Timer  // A timer used by the PingAck protocol for the suspicion period.
+	suspectTimer *time.Timer  // A timer used by the PingAck protocol for the suspicion period.
 }
 
 
@@ -49,4 +49,12 @@ type Message struct {
 type GossipPayload struct {
 	SourceID       string
 	MembershipList map[string]*Member
+}
+
+func (m *Member) GetSuspectTimer() *time.Timer {
+    return m.suspectTimer
+}
+
+func (m *Member) SetSuspectTimer(t *time.Timer) {
+	m.suspectTimer = t
 }

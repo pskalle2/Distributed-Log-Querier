@@ -23,7 +23,7 @@ type FailureDetector interface {
 }
 
 // NodeCommunicator defines the methods a node must implement for the detector to use it.
-type NodeCommunicator interface{
+type NodeCommunicator interface {
 	GetSelfID() string
 	GetMembershipList() map[string]*models.Member
 	UseSuspicion() bool
@@ -272,14 +272,14 @@ func (d *PingAckDetector) pingNext() {
 			target.Status, target.LastUpdated = models.Suspect, time.Now()
 			d.node.LogEvent("SUSPECT", d.node.GetSelfID(), fmt.Sprintf("Node %s suspected (no ACK)", targetID))
 			fmt.Printf("[SUSPICION] Node %s is suspected by %s\n", targetID, d.node.GetSelfID()) // Mandatory stdout
-			target.SuspectTimer = time.AfterFunc(FailureTimeout, func() {
+			target.SetSuspectTimer(time.AfterFunc(FailureTimeout, func() {
 				d.node.Lock()
 				defer d.node.Unlock()
 				if finalTarget, ok := d.node.GetMembershipList()[targetID]; ok && finalTarget.Status == models.Suspect {
 					finalTarget.Status, finalTarget.LastUpdated = models.Failed, time.Now()
 					d.node.LogEvent("FAIL", d.node.GetSelfID(), fmt.Sprintf("Node %s marked as failed", targetID))
 				}
-			})
+			}))
 		} else {
 			target.Status, target.LastUpdated = models.Failed, time.Now()
 			d.node.LogEvent("FAIL", d.node.GetSelfID(), fmt.Sprintf("Node %s marked as failed (no ACK, no suspicion)", targetID))
@@ -327,8 +327,8 @@ func (d *PingAckDetector) handleAck(senderID string) {
 	defer d.node.Unlock()
 	if member, ok := d.node.GetMembershipList()[senderID]; ok {
 		if member.Status == models.Suspect {
-			if member.SuspectTimer != nil {
-				member.SuspectTimer.Stop()
+			if member.GetSuspectTimer() != nil {
+				member.GetSuspectTimer().Stop()
 			}
 			member.Status = models.Alive
 			d.node.LogEvent("REFUTE", senderID, "Suspicion refuted by ACK")
