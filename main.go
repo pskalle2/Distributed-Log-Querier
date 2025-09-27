@@ -93,7 +93,7 @@ func inputHandler(node *node.Node) {
 		case "leave":
 			Leave(node)
 			fmt.Println("Node has left the group. Exiting.")
-			return
+			// return
 		case "display_protocol":
 			DisplayProtocol(node)
 		case "display_suspects":
@@ -140,6 +140,29 @@ func Join(n *node.Node) {
 		fmt.Println("This is the introducer node. Can not join another node.")
 		return
 	}
+
+	n.Mu.Lock()
+	member, exists := n.MembershipList[n.SelfID]
+	logMsg := "Joining group via introducer"
+	if !exists {
+		n.MembershipList[n.SelfID] = &models.Member{
+			ID:          n.SelfID,
+			Status:      models.Alive,
+			LastUpdated: time.Now(),
+		}
+	} else {
+		member.Status = models.Alive
+		member.LastUpdated = time.Now()
+		member.Incarnation++
+		logMsg = "Rejoining group via introducer"
+		if timer := member.GetSuspectTimer(); timer != nil {
+			timer.Stop()
+			member.SetSuspectTimer(nil)
+		}
+	}
+	n.Mu.Unlock()
+
+	n.LogEvent("INFO", n.SelfID, logMsg)
 	joinMessage := models.Message{Type: models.Join, Payload: []byte(n.SelfID)}
 	encoded_msg, err1 := utils.Encode(joinMessage)
 	addr, err2 := net.ResolveUDPAddr("udp", n.Introducer)
@@ -258,8 +281,8 @@ func Leave(n *node.Node) {
 			n.SendMessageToMember(member.ID, encoded_msg)
 		}
 	}
-	close(n.StopDetector)
-	n.Conn.Close()
+	// close(n.StopDetector)
+	// n.Conn.Close()
 }
 
 func PrintMembershipList(n *node.Node) {
