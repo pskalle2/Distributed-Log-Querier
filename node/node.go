@@ -23,6 +23,7 @@ type Node struct {
 	StopDetector    chan struct{}                   // A channel to signal the failure detector goroutine to stop.
 	MessageDropRate float64                         // The rate at which to artificially drop incoming messages for testing.
 	UseSus          bool                            // Whether to use the suspicion mechanism.
+	HasJoined       bool                            // Tracks if the node has successfully joined before.
 }
 
 // logEvent writes a standardized message to the log file.
