@@ -281,7 +281,7 @@ func DetectFailure(n *node.Node) {
 }
 
 func Listen(n *node.Node) {
-	buf := make([]byte, 1024)
+	buf := make([]byte, 4096)
 	for {
 		nBytes, _, err := n.Conn.ReadFromUDP(buf)
 		if err != nil {
