@@ -44,3 +44,13 @@ func DecodeGossipPayload(data []byte) (models.GossipPayload, error) {
 	}
 	return payload, nil
 }
+
+// DecodeProtocolSwitchPayload deserializes a byte slice into a ProtocolSwitchPayload.
+func DecodeProtocolSwitchPayload(data []byte) (models.ProtocolSwitchPayload, error) {
+	var payload models.ProtocolSwitchPayload
+	decoder := gob.NewDecoder(bytes.NewReader(data))
+	if err := decoder.Decode(&payload); err != nil {
+		return models.ProtocolSwitchPayload{}, err
+	}
+	return payload, nil
+}

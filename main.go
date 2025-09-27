@@ -1,30 +1,29 @@
 package main
 
 import (
-	"g78-mp2/node"
-	"g78-mp2/models"
-	"g78-mp2/utils"
 	"bufio"
-	"fmt"
 	"flag"
+	"fmt"
+	"g78-mp2/models"
+	"g78-mp2/node"
+	"g78-mp2/utils"
 	"log"
-	//"math/rand"
 	"net"
 	"os"
-	"strings"
 	"strconv"
+	"strings"
 	"time"
-	//"sync"
+
 	failuredetector "g78-mp2/failure_detector"
 )
 
-/* Entry point for the daemon, this is responsible for initializing the node and setting 
+/* Entry point for the daemon, this is responsible for initializing the node and setting
 up the writing to the log file.
 */
 
 func main() {
 	//Setting up ports and command line arguments for the user
-	port_ := flag.Int("port", 4300, "Listening port number")
+	port_ := flag.Int("port", 5000, "Listening port number")
 	introducerAddr_ := flag.String("introducer", "", "Introducer address")
 	flag.Parse()
 
@@ -47,7 +46,7 @@ func main() {
 	inputHandler(node)
 }
 
-//  Initializes a new Node with the given logger, introducer address, and port.
+// Initializes a new Node with the given logger, introducer address, and port.
 func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node, error) {
 	serverAddresses, err := net.ResolveUDPAddr("udp", fmt.Sprintf(":%d", port))
 	if err != nil {
@@ -100,7 +99,7 @@ func inputHandler(node *node.Node) {
 		case "display_suspects":
 			DisplaySuspects(node)
 		case "switch":
-			if len(parts) > 3 {
+			if len(parts) < 3 {
 				fmt.Println("Wrong input. Please type: switch {gossip | ping} {suspect | nosuspect}")
 				continue
 			}
@@ -157,6 +156,59 @@ func Join(n *node.Node) {
 	fmt.Println("INFO: ", n.SelfID, "Join request sent to introducer:", n.Introducer)
 }
 
+func Switch(n *node.Node, protocol, suspectMode string) {
+	if protocol != "ping" && protocol != "gossip" {
+		fmt.Println("Invalid protocol: Use 'ping' or 'gossip'.")
+		return
+	}
+	if suspectMode != "suspect" && suspectMode != "nosuspect" {
+		fmt.Println("Invalid mode: Use 'suspect' or 'nosuspect'.")
+		return
+	}
+
+	n.Mu.Lock()
+
+	// Stop current detector
+	if n.StopDetector != nil {
+		close(n.StopDetector)
+	}
+
+	// Update protocol settings
+	protocolName := "Gossip"
+	if protocol == "ping" {
+		protocolName = "PingAck"
+	}
+
+	n.Protocol = protocolName
+	n.UseSus = (suspectMode == "suspect")
+	n.StopDetector = make(chan struct{})
+
+	n.Mu.Unlock()
+
+	// Broadcast protocol switch to all nodes
+	n.BroadcastProtocolSwitch(protocolName, n.UseSus)
+
+	// Start new detector
+	go DetectFailure(n)
+
+	fmt.Printf("Switched to %s protocol with %s mode and broadcasted to all nodes.\n",
+		protocolName, suspectMode)
+}
+
+func DetectFailure(n *node.Node) {
+	n.Mu.Lock()
+	if n.Protocol == "PingAck" {
+		n.Detector = failuredetector.NewPingAckDetector(n)
+	} else {
+		n.Detector = failuredetector.NewGossipDetector(n)
+	}
+	detector := n.Detector
+	stopChan := n.StopDetector
+	n.Mu.Unlock()
+
+	detector.Run(stopChan)
+}
+
 func Listen(n *node.Node) {
 	buf := make([]byte, 1024)
 	for {
@@ -168,52 +220,27 @@ func Listen(n *node.Node) {
 			n.LogEvent("ERROR: ", n.SelfID, fmt.Sprintf("Error reading from UDP: %v", err))
 			continue
 		}
+
 		msg, err := utils.Decode(buf[:nBytes])
 		if err != nil {
 			n.LogEvent("ERROR: ", n.SelfID, fmt.Sprintf("Failed to decode message: %v", err))
 			continue
 		}
+
+		// Handle protocol switch messages directly at the node level
+		if msg.Type == models.ProtocolSwitch {
+			n.HandleProtocolSwitch(msg.Payload)
+			continue
+		}
+
 		n.Mu.RLock()
 		d_ := n.Detector
 		n.Mu.RUnlock()
+
 		if d_ != nil {
 			d_.HandleMessage(msg)
 		}
 	}
-}
-
-func Switch(n *node.Node, protocol, suspectMode string) {
-	n.Mu.Lock()
-	defer n.Mu.Unlock()
-	if protocol != "ping" && protocol != "gossip" {
-		fmt.Println("Invalid protocol: Use 'ping' or 'gossip'.")
-		return
-	}
-	if suspectMode != "suspect" && suspectMode != "nosuspect" {
-		fmt.Println("Invalid mode: Use 'suspect' or 'nosuspect'.")
-		return
-	}
-	close(n.StopDetector)
-	if protocol == "ping" {
-		n.Protocol = "PingAck"
-	} else {
-		n.Protocol = "Gossip"
-	}
-	n.UseSus = (suspectMode == "suspect")
-	n.StopDetector = make(chan struct{})
-	go DetectFailure(n)
-	fmt.Printf("Switched to %s protocol with %s mode.\n", n.Protocol, suspectMode)
-}
-
-func DetectFailure(n *node.Node) {
-	n.Mu.Lock()
-	if n.Protocol == "PingAck" {
-		n.Detector = failuredetector.NewPingAckDetector(n)
-	} else {
-		n.Detector = failuredetector.NewGossipDetector(n)
-	}
-	n.Mu.Unlock()
-	go n.Detector.Run(n.StopDetector)
 }
 
 func Leave(n *node.Node) {

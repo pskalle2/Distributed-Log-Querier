@@ -1,14 +1,14 @@
 package node
 
 import (
+	"fmt"
 	failuredetector "g78-mp2/failure_detector"
 	"g78-mp2/models"
+	"g78-mp2/utils"
 	"log"
 	"net"
 	"strings"
 	"sync"
-	// "g78-mp2/utils"
-	// "fmt"
 )
 
 type Node struct {
@@ -22,7 +22,7 @@ type Node struct {
 	Logger          *log.Logger                     // Logger for writing events to a file.
 	StopDetector    chan struct{}                   // A channel to signal the failure detector goroutine to stop.
 	MessageDropRate float64                         // The rate at which to artificially drop incoming messages for testing.
-	UseSus    bool							// Whether to use the suspicion mechanism.
+	UseSus          bool                            // Whether to use the suspicion mechanism.
 }
 
 // logEvent writes a standardized message to the log file.
@@ -102,4 +102,86 @@ func (n *Node) RLock() {
 // RUnlock releases a read lock on the node's mutex.
 func (n *Node) RUnlock() {
 	n.Mu.RUnlock()
+}
+
+// BroadcastProtocolSwitch sends protocol switch message to all alive members
+func (n *Node) BroadcastProtocolSwitch(protocol string, useSuspicion bool) {
+	n.Mu.RLock()
+	defer n.Mu.RUnlock()
+
+	payload := models.ProtocolSwitchPayload{
+		SourceID:     n.SelfID,
+		Protocol:     protocol,
+		UseSuspicion: useSuspicion,
+	}
+
+	encodedPayload, err := utils.Encode(payload)
+	if err != nil {
+		n.logEvent("ERROR", n.SelfID, "Failed to encode protocol switch payload")
+		return
+	}
+
+	switchMsg := models.Message{
+		Type:    models.ProtocolSwitch,
+		Payload: encodedPayload,
+	}
+
+	encodedMsg, err := utils.Encode(switchMsg)
+	if err != nil {
+		n.logEvent("ERROR", n.SelfID, "Failed to encode protocol switch message")
+		return
+	}
+
+	memberCount := 0
+	for memberID, member := range n.MembershipList {
+		if memberID != n.SelfID && member.Status == models.Alive {
+			memberCount++
+			n.sendMessageToMember(memberID, encodedMsg)
+		}
+	}
+
+	n.logEvent("PROTOCOL_SWITCH_SENT", n.SelfID, fmt.Sprintf("Protocol switch broadcast sent to %d members", memberCount))
+}
+
+// HandleProtocolSwitch processes incoming protocol switch messages
+func (n *Node) HandleProtocolSwitch(payloadBytes []byte) {
+
+	payload, err := utils.DecodeProtocolSwitchPayload(payloadBytes)
+	if err != nil {
+		n.logEvent("ERROR", n.SelfID, "Failed to decode protocol switch payload")
+		return
+	}
+	// Don't process our own protocol switch messages
+	if payload.SourceID == n.SelfID {
+		return
+	}
+
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+
+	// Stop current detector
+	if n.StopDetector != nil {
+		close(n.StopDetector)
+	}
+
+	n.Protocol = payload.Protocol
+	n.UseSus = payload.UseSuspicion
+	n.StopDetector = make(chan struct{})
+
+	// Start new detector based on the switched protocol
+	if n.Protocol == "PingAck" {
+		n.Detector = failuredetector.NewPingAckDetector(n)
+	} else {
+		n.Detector = failuredetector.NewGossipDetector(n)
+	}
+
+	// Start the new detector
+	go n.Detector.Run(n.StopDetector)
+
+	suspectModeStr := "nosuspect"
+	if n.UseSus {
+		suspectModeStr = "suspect"
+	}
+	n.logEvent("PROTOCOL_SWITCH_RCV", payload.SourceID,
+		"Switched to "+n.Protocol+" with "+suspectModeStr+" mode")
 }

@@ -27,7 +27,6 @@ type Member struct {
 	suspectTimer *time.Timer  // A timer used by the PingAck protocol for the suspicion period.
 }
 
-
 // MessageType defines the kind of message being sent.
 type MessageType int
 
@@ -37,6 +36,7 @@ const (
 	Join
 	Leave
 	GossipMsg
+	ProtocolSwitch // New message type for protocol synchronization
 )
 
 // Message is the wrapper for all communication between nodes.
@@ -51,8 +51,15 @@ type GossipPayload struct {
 	MembershipList map[string]*Member
 }
 
+// New payload type for protocol switch messages
+type ProtocolSwitchPayload struct {
+	SourceID     string
+	Protocol     string
+	UseSuspicion bool
+}
+
 func (m *Member) GetSuspectTimer() *time.Timer {
-    return m.suspectTimer
+	return m.suspectTimer
 }
 
 func (m *Member) SetSuspectTimer(t *time.Timer) {
