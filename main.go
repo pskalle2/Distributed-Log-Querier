@@ -74,7 +74,7 @@ func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node,
 }
 
 func inputHandler(node *node.Node) {
-	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>): ")
+	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>) exit: ")
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		input := scanner.Text()
@@ -118,6 +118,9 @@ func inputHandler(node *node.Node) {
 			}
 			node.SetMessageDropRate(rate)
 			fmt.Printf("Set drop rate to %.2f\n", rate)
+		case "exit":
+			os.Truncate("./server/mp2.log", 0)
+			return
 		default:
 			fmt.Println("Unknown command")
 		}
