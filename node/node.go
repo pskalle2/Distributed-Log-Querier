@@ -74,6 +74,39 @@ func (n *Node) UseSuspicion() bool {
 	return n.UseSus
 }
 
+// GetProtocol returns the node's current protocol name.
+func (n *Node) GetProtocol() string {
+	return n.Protocol
+}
+
+// SwitchProtocol changes the node's failure detection protocol and mode.
+func (n *Node) SwitchProtocol(protocol string, useSuspicion bool) {
+	// Stop current detector
+	if n.StopDetector != nil {
+		close(n.StopDetector)
+	}
+
+	n.Protocol = protocol
+	n.UseSus = useSuspicion
+	n.StopDetector = make(chan struct{})
+
+	// Start new detector based on the switched protocol
+	if n.Protocol == "PingAck" {
+		n.Detector = failuredetector.NewPingAckDetector(n)
+	} else {
+		n.Detector = failuredetector.NewGossipDetector(n)
+	}
+
+	go n.Detector.Run(n.StopDetector)
+
+	suspectModeStr := "nosuspect"
+	if useSuspicion {
+		suspectModeStr = "suspect"
+	}
+	n.logEvent("PROTOCOL_SWITCH_SYNC", n.SelfID,
+		"Switched to "+protocol+" with "+suspectModeStr+" mode after joining")
+}
+
 // LogEvent logs a formatted event.
 func (n *Node) LogEvent(eventType, source, description string) {
 	n.logEvent(eventType, source, description)

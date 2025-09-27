@@ -49,6 +49,8 @@ type Message struct {
 type GossipPayload struct {
 	SourceID       string
 	MembershipList map[string]*Member
+	Protocol       string // Used to sync protocol on join
+	UseSuspicion   bool   // Used to sync suspicion mode on join
 }
 
 // New payload type for protocol switch messages

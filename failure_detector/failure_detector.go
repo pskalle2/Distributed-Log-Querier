@@ -165,8 +165,13 @@ func (d *GossipDetector) handleJoin(newMemberID string) {
 		d.node.GetMembershipList()[newMemberID] = &models.Member{ID: newMemberID, Status: models.Alive, LastUpdated: time.Now()}
 		d.node.LogEvent("JOIN", d.node.GetSelfID(), fmt.Sprintf("New member %s joined", newMemberID))
 	}
-	// Reply with the current membership list
-	payload := models.GossipPayload{SourceID: d.node.GetSelfID(), MembershipList: d.node.GetMembershipList()}
+	// Reply with the current membership list and protocol info
+	payload := models.GossipPayload{
+		SourceID:       d.node.GetSelfID(),
+		MembershipList: d.node.GetMembershipList(),
+		Protocol:       d.node.(interface{ GetProtocol() string }).GetProtocol(),
+		UseSuspicion:   d.node.UseSuspicion(),
+	}
 	encodedPayload, _ := utils.Encode(payload)
 	gossipMsg := models.Message{Type: models.GossipMsg, Payload: encodedPayload}
 	encodedMsg, _ := utils.Encode(gossipMsg)
@@ -181,6 +186,15 @@ func (d *GossipDetector) handleGossip(payloadBytes []byte) {
 	}
 	d.node.Lock()
 	defer d.node.Unlock()
+
+	// If this is a response to a join, switch protocol first.
+	if payload.Protocol != "" {
+		if node, ok := d.node.(interface {
+			SwitchProtocol(protocol string, useSuspicion bool)
+		}); ok {
+			node.SwitchProtocol(payload.Protocol, payload.UseSuspicion)
+		}
+	}
 
 	for id, incoming := range payload.MembershipList {
 		local, exists := d.node.GetMembershipList()[id]
@@ -330,7 +344,6 @@ func (d *PingAckDetector) pingNext() {
 	}
 	targetID := d.pingList[d.pingIndex]
 	d.pingIndex++
-
 
 	// Check if member exists and is still valid to ping
 	memberList := d.node.GetMembershipList()
