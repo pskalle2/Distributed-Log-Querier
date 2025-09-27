@@ -23,7 +23,7 @@ type FailureDetector interface {
 }
 
 // NodeCommunicator defines the methods a node must implement for the detector to use it.
-type NodeCommunicator interface {
+type NodeCommunicator interface{
 	GetSelfID() string
 	GetMembershipList() map[string]*models.Member
 	UseSuspicion() bool

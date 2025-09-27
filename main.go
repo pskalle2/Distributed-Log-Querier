@@ -2,6 +2,8 @@ package main
 
 import (
 	"g78-mp2/node"
+	"g78-mp2/models"
+	"g78-mp2/utils"
 	"bufio"
 	"fmt"
 	"flag"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"time"
 	//"sync"
+	failuredetector "g78-mp2/failure_detector"
 )
 
 /* Entry point for the daemon, this is responsible for initializing the node and setting 
@@ -28,7 +31,7 @@ func main() {
 	// Set up logging to a file in our directory
 	flags_ := os.O_APPEND | os.O_CREATE | os.O_WRONLY
 	permissions_ := os.FileMode(0666)
-	logFile, err := os.OpenFile("mp2.log", flags_, permissions_)
+	logFile, err := os.OpenFile("./server/mp2.log", flags_, permissions_)
 	if err != nil {
 		log.Fatalf("Failed to open log file: %v", err)
 	}
@@ -40,12 +43,12 @@ func main() {
 	if err != nil {
 		logger.Fatalf("Failed to create node: %v", err)
 	}
-	go node.Start()
+	go Begin(node)
 	inputHandler(node)
 }
 
 //  Initializes a new Node with the given logger, introducer address, and port.
-func CreateNewNode(logger *log.Logger, introducer string, port int) (*Node, error) {
+func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node, error) {
 	serverAddresses, err := net.ResolveUDPAddr("udp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve UDP address: %v", err)
@@ -57,21 +60,21 @@ func CreateNewNode(logger *log.Logger, introducer string, port int) (*Node, erro
 	localTime := time.Now()
 	utcTime := localTime.UTC()
 	timestamp := utcTime.Format("2006-01-02 15:04:05")
-	selfID := fmt.Sprintf("%s:%d:%s", getOutboundIP(), port, timestamp)
+	selfID := fmt.Sprintf("%s:%d:%s", utils.GetOutboundIP(), port, timestamp)
 	node := &node.Node{
-		membershipList: make(map[string]*Member),
-		selfId: selfID,
-		introducer: introducer,
-		conn: conn_,
-		logger: logger,
-		protocol: "Gossip",
-		stopDetector: make(chan struct{}),
+		MembershipList: make(map[string]*models.Member),
+		SelfID:         selfID,
+		Introducer:     introducer,
+		Conn:           conn_,
+		Logger:         logger,
+		Protocol:       "Gossip",
+		StopDetector:   make(chan struct{}),
 	}
-	node.membershipList[selfID] = &Member{ID: selfId, Status: Alive, LastUpdated: time.Now()}
+	node.MembershipList[selfID] = &models.Member{ID: selfID, Status: models.Alive, LastUpdated: time.Now()}
 	return node, nil
 }
 
-func inputHandler(node *Node) {
+func inputHandler(node *node.Node) {
 	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>): ")
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
@@ -83,19 +86,19 @@ func inputHandler(node *Node) {
 		command := parts[0]
 		switch command {
 		case "list_mem":
-			node.PrintMembershipList()
+			PrintMembershipList(node)
 		case "list_self":
-			node.PrintSelf()
+			PrintSelf(node)
 		case "join":
-			node.Join()
+			Join(node)
 		case "leave":
-			node.Leave()
+			Leave(node)
 			fmt.Println("Node has left the group. Exiting.")
 			return
 		case "display_protocol":
-			node.DisplayProtocol()
+			DisplayProtocol(node)
 		case "display_suspects":
-			node.DisplaySuspects()
+			DisplaySuspects(node)
 		case "switch":
 			if len(parts) > 3 {
 				fmt.Println("Wrong input. Please type: switch {gossip | ping} {suspect | nosuspect}")
@@ -103,7 +106,7 @@ func inputHandler(node *Node) {
 			}
 			protocol := parts[1]
 			mode := parts[2]
-			node.Switch(protocol, mode)
+			Switch(node, protocol, mode)
 		case "drop_rate":
 			if len(parts) < 2 {
 				fmt.Println("Wrong input, please type: drop <rate between 0 and 1>")
@@ -114,7 +117,7 @@ func inputHandler(node *Node) {
 				fmt.Println("Invalid drop rate")
 				continue
 			}
-			node.SetDropRate(rate)
+			node.SetMessageDropRate(rate)
 			fmt.Printf("Set drop rate to %.2f\n", rate)
 		default:
 			fmt.Println("Unknown command")
@@ -122,62 +125,66 @@ func inputHandler(node *Node) {
 	}
 }
 
-func (n *Node) Begin() {
-	n.logEvent("Node starting with ID: " + n.selfId)
-	if n.introducer != "" {
-		n.Join()
+func Begin(n *node.Node) {
+	n.LogEvent("INFO", n.SelfID, "Node starting with ID: "+n.SelfID)
+	if n.Introducer != "" {
+		Join(n)
 	} else {
-		n.logEvent("This node is the introducer:", n.selfID)
+		n.LogEvent("INFO", n.SelfID, "This node is the introducer:")
 	}
-	go n.listen()
-	n.DetectFailure()
+	go Listen(n)
+	DetectFailure(n)
 }
 
-func (n *Node) Join() {
-	if n.introducer == "" {
+func Join(n *node.Node) {
+	if n.Introducer == "" {
 		fmt.Println("This is the introducer node. Can not join another node.")
 		return
 	}
-	joinMessage := Message{Type: Join, Payload: []byte(n.selfId)}
-	encoded_msg, err1 := encode(joinMessage)
-	addr, err2 := net.ResolveUDPAddr("udp", n.introducer)
-	if err2 != nil {
-		n.logEvent("ERROR", n.selfID, fmt.Sprintf("Failed to resolve introducer address: %v", err2))
+	joinMessage := models.Message{Type: models.Join, Payload: []byte(n.SelfID)}
+	encoded_msg, err1 := utils.Encode(joinMessage)
+	addr, err2 := net.ResolveUDPAddr("udp", n.Introducer)
+	if err1 != nil {
+		n.LogEvent("ERROR", n.SelfID, fmt.Sprintf("Failed to encode join message: %v", err1))
 		return
 	}
-	n.conn.WriteToUDP(encoded_msg, addr)
-	n.logEvent("INFO: ", n.selfID, fmt.Sprintf("Sent join request to introducer: %v", n.introducer))
-	fmt.Println("INFO: ", n.selfID,"Join request sent to introducer:", n.introducer)
+	if err2 != nil {
+		n.LogEvent("ERROR", n.SelfID, fmt.Sprintf("Failed to resolve introducer address: %v", err2))
+		return
+	}
+	n.Conn.WriteToUDP(encoded_msg, addr)
+	n.LogEvent("INFO: ", n.SelfID, fmt.Sprintf("Sent join request to introducer: %v", n.Introducer))
+	fmt.Println("INFO: ", n.SelfID, "Join request sent to introducer:", n.Introducer)
 }
 
-func (n *Node) Listen() {
+func Listen(n *node.Node) {
 	buf := make([]byte, 1024)
 	for {
-		nBytes, _, err := n.conn.ReadFromUDP(buf)
+		nBytes, _, err := n.Conn.ReadFromUDP(buf)
 		if err != nil {
 			if strings.Contains(err.Error(), "use of closed network connection") {
 				return
 			}
-			n.logEvent("ERROR: ", n.selfId, fmt.Sprintf("Error reading from UDP: %v", err))
+			n.LogEvent("ERROR: ", n.SelfID, fmt.Sprintf("Error reading from UDP: %v", err))
 			continue
 		}
-		msg, err := decode(buf[:nBytes])
+		msg, err := utils.Decode(buf[:nBytes])
 		if err != nil {
-			n.logEvent("ERROR: ", n.selfId, fmt.Sprintf("Failed to decode message: %v", err))
+			n.LogEvent("ERROR: ", n.SelfID, fmt.Sprintf("Failed to decode message: %v", err))
 			continue
 		}
-		n.mu.RLock()
-		d_ := n.detector
-		n.mu.RUnlock()
+		n.Mu.RLock()
+		d_ := n.Detector
+		n.Mu.RUnlock()
 		if d_ != nil {
 			d_.HandleMessage(msg)
 		}
 	}
 }
 
-func (n *Node) Switch(protocol, suspectMode string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
+func Switch(n *node.Node, protocol, suspectMode string) {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
 	if protocol != "ping" && protocol != "gossip" {
 		fmt.Println("Invalid protocol: Use 'ping' or 'gossip'.")
 		return
@@ -186,78 +193,78 @@ func (n *Node) Switch(protocol, suspectMode string) {
 		fmt.Println("Invalid mode: Use 'suspect' or 'nosuspect'.")
 		return
 	}
-	close(n.stopDetector)
+	close(n.StopDetector)
 	if protocol == "ping" {
-		n.protocol = "PingAck"
+		n.Protocol = "PingAck"
 	} else {
-		n.protocol = "Gossip"
+		n.Protocol = "Gossip"
 	}
-	n.useSuspicion = (suspectMode == "suspect")
-	n.stopDetector = make(chan struct{})
-	go n.DetectFailure()
-	fmt.Printf("Switched to %s protocol with %s mode.\n", n.protocol, suspectMode)
+	n.UseSus = (suspectMode == "suspect")
+	n.StopDetector = make(chan struct{})
+	go DetectFailure(n)
+	fmt.Printf("Switched to %s protocol with %s mode.\n", n.Protocol, suspectMode)
 }
 
-func (n *Node) DetectFailure() {
-	n.mu.Lock()
-	if n.protocol == "PingAck" {
-		n.detector = NewPingAckDetector(n)
+func DetectFailure(n *node.Node) {
+	n.Mu.Lock()
+	if n.Protocol == "PingAck" {
+		n.Detector = failuredetector.NewPingAckDetector(n)
 	} else {
-		n.detector = NewGossipDetector(n)
+		n.Detector = failuredetector.NewGossipDetector(n)
 	}
-	n.mu.Unlock()
-	go n.detector.Start(n.stopDetector)
+	n.Mu.Unlock()
+	go n.Detector.Run(n.StopDetector)
 }
 
-func (n *Node) Leave() {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.logEvent("INFO: ", n.selfId, "Leaving the group.")
-	if self, ok := n.membershipList[n.selfId]; ok {
-		self.Status = Left
+func Leave(n *node.Node) {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	n.LogEvent("INFO: ", n.SelfID, "Leaving the group.")
+	if self, ok := n.MembershipList[n.SelfID]; ok {
+		self.Status = models.Left
 		self.LastUpdated = time.Now()
 	}
-	leaveMessage := Message{Type: Leave, Payload: []byte(n.selfId)}
-	encoded_msg, _ := encode(leaveMessage)
-	for memberID, member := range n.membershipList {
-		if memberID != n.selfId && member.Status == Alive {
-			n.sendMessageToMember(encoded_msg, member.Addr)
+	leaveMessage := models.Message{Type: models.Leave, Payload: []byte(n.SelfID)}
+	encoded_msg, _ := utils.Encode(leaveMessage)
+	for memberID, member := range n.MembershipList {
+		if memberID != n.SelfID && member.Status == models.Alive {
+			n.SendMessageToMember(member.ID, encoded_msg)
 		}
 	}
-	close(n.stopDetector)
-	n.conn.Close()
+	close(n.StopDetector)
+	n.Conn.Close()
 }
 
-func (n *Node) PrintMembershipList() {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
+func PrintMembershipList(n *node.Node) {
+	n.Mu.RLock()
+	defer n.Mu.RUnlock()
 	fmt.Println("Membership List:")
-	for id, member := range n.membershipList {
+	for id, member := range n.MembershipList {
 		fmt.Printf("ID: %s, Status: %s, Last Updated: %s\n", id, member.Status, member.LastUpdated)
 	}
 }
 
-func (n *Node) PrintSelf() {
-	fmt.Printf("Node ID: %s\n", n.selfId)
+func PrintSelf(n *node.Node) {
+	fmt.Printf("Node ID: %s\n", n.SelfID)
 }
 
-func (n *Node) DisplayProtocol() {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
+func DisplayProtocol(n *node.Node) {
+	n.Mu.RLock()
+	defer n.Mu.RUnlock()
 	mode_ := "nosuspect"
-	if n.useSuspicion {
+	if n.UseSus {
 		mode_ = "suspect"
 	}
-	fmt.Printf("Current Protocol: %s, Mode: %s\n", n.protocol, mode_)
+	fmt.Printf("Current Protocol: %s, Mode: %s\n", n.Protocol, mode_)
 }
 
-func (n *Node) DisplaySuspects() {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
+func DisplaySuspects(n *node.Node) {
+	n.Mu.RLock()
+	defer n.Mu.RUnlock()
 	fmt.Println("Suspected Nodes:")
 	suspicious := false
-	for id, member := range n.membershipList {
-		if member.Status == Suspect {
+	for id, member := range n.MembershipList {
+		if member.Status == models.Suspect {
 			fmt.Printf("ID: %s, Last Updated: %s\n", id, member.LastUpdated)
 			suspicious = true
 		}

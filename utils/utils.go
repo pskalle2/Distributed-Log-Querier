@@ -27,6 +27,14 @@ func Encode(data any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+func Decode(data []byte) (models.Message, error) {
+	var msg models.Message
+	buf := bytes.NewBuffer(data)
+	decoder := gob.NewDecoder(buf)
+	err := decoder.Decode(&msg)
+	return msg, err
+}
+
 // DecodeGossipPayload deserializes a byte slice into a GossipPayload.
 func DecodeGossipPayload(data []byte) (models.GossipPayload, error) {
 	var payload models.GossipPayload
