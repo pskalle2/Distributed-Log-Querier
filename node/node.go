@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Node struct {
@@ -94,6 +95,13 @@ func (n *Node) SwitchProtocol(protocol string, useSuspicion bool) {
 	n.Protocol = protocol
 	n.UseSus = useSuspicion
 	n.StopDetector = make(chan struct{})
+
+	now := time.Now()
+	for _, member := range n.MembershipList {
+		if member.Status == models.Alive || member.Status == models.Suspect {
+			member.LastUpdated = now
+		}
+	}
 
 	// Start new detector based on the switched protocol
 	if n.Protocol == "PingAck" {
@@ -205,6 +213,13 @@ func (n *Node) HandleProtocolSwitch(payloadBytes []byte) {
 	n.Protocol = payload.Protocol
 	n.UseSus = payload.UseSuspicion
 	n.StopDetector = make(chan struct{})
+
+	now := time.Now()
+	for _, member := range n.MembershipList {
+		if member.Status == models.Alive || member.Status == models.Suspect {
+			member.LastUpdated = now
+		}
+	}
 
 	// Start new detector based on the switched protocol
 	if n.Protocol == "PingAck" {

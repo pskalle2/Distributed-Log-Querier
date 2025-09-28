@@ -8,12 +8,12 @@ import (
 	"g78-mp2/node"
 	"g78-mp2/utils"
 	"log"
+	"math/rand"
 	"net"
 	"os"
 	"strconv"
 	"strings"
 	"time"
-	"math/rand"
 
 	failuredetector "g78-mp2/failure_detector"
 )
@@ -258,6 +258,13 @@ func Switch(n *node.Node, protocol, suspectMode string) {
 	n.UseSus = (suspectMode == "suspect")
 	n.StopDetector = make(chan struct{})
 
+	now := time.Now()
+	for _, member := range n.MembershipList {
+		if member.Status == models.Alive || member.Status == models.Suspect {
+			member.LastUpdated = now
+		}
+	}
+
 	n.Mu.Unlock()
 
 	// Broadcast protocol switch to all nodes
@@ -296,7 +303,7 @@ func Listen(n *node.Node) {
 			continue
 		}
 
-		if (rand.Float64() < n.GetMessageDropRate()) {
+		if rand.Float64() < n.GetMessageDropRate() {
 			n.LogEvent("INFO", n.SelfID, "Simulated drop of incoming message")
 			continue
 		}
@@ -353,8 +360,10 @@ func PrintMembershipList(n *node.Node) {
 	n.Mu.RLock()
 	defer n.Mu.RUnlock()
 	fmt.Println("Membership List:")
-	for id, member := range n.MembershipList {
-		fmt.Printf("ID: %s, Status: %s, Last Updated: %s\n", id, member.Status, member.LastUpdated)
+	i := 1
+	for id := range n.MembershipList {
+		fmt.Printf("%d. ID: %s\n", i, id)
+		i++
 	}
 }
 
