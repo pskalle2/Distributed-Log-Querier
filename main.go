@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"math/rand"
 
 	failuredetector "g78-mp2/failure_detector"
 )
@@ -90,7 +91,7 @@ func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node,
 }
 
 func inputHandler(node *node.Node) {
-	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>): ")
+	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>) exit: ")
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		input := scanner.Text()
@@ -134,6 +135,9 @@ func inputHandler(node *node.Node) {
 			}
 			node.SetMessageDropRate(rate)
 			fmt.Printf("Set drop rate to %.2f\n", rate)
+		case "exit":
+			os.Truncate("./server/mp2.log", 0)
+			return
 		default:
 			fmt.Println("Unknown command")
 		}
@@ -271,7 +275,7 @@ func DetectFailure(n *node.Node) {
 	if n.Protocol == "PingAck" {
 		n.Detector = failuredetector.NewPingAckDetector(n)
 	} else {
-		n.Detector = failuredetector.NewGossipDetector(n)
+
 	}
 	detector := n.Detector
 	stopChan := n.StopDetector
@@ -289,6 +293,11 @@ func Listen(n *node.Node) {
 				return
 			}
 			n.LogEvent("ERROR: ", n.SelfID, fmt.Sprintf("Error reading from UDP: %v", err))
+			continue
+		}
+
+		if (rand.Float64() > n.GetMessageDropRate()) {
+			n.LogEvent("INFO", n.SelfID, "Simulated drop of incoming message")
 			continue
 		}
 
