@@ -82,7 +82,7 @@ func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node,
 		Introducer:     introducer,
 		Conn:           conn_,
 		Logger:         logger,
-		Protocol:       "Gossip",
+		Protocol:       "PingAck",
 		StopDetector:   make(chan struct{}),
 		HasJoined:      false,
 	}
@@ -275,7 +275,7 @@ func DetectFailure(n *node.Node) {
 	if n.Protocol == "PingAck" {
 		n.Detector = failuredetector.NewPingAckDetector(n)
 	} else {
-
+		n.Detector = failuredetector.NewGossipDetector(n)
 	}
 	detector := n.Detector
 	stopChan := n.StopDetector
@@ -296,7 +296,7 @@ func Listen(n *node.Node) {
 			continue
 		}
 
-		if (rand.Float64() > n.GetMessageDropRate()) {
+		if (rand.Float64() < n.GetMessageDropRate()) {
 			n.LogEvent("INFO", n.SelfID, "Simulated drop of incoming message")
 			continue
 		}
