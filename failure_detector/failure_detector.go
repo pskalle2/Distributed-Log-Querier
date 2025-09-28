@@ -28,6 +28,7 @@ type NodeCommunicator interface {
 	GetSelfID() string
 	GetMembershipList() map[string]*models.Member
 	UseSuspicion() bool
+	GetIntroducer() string
 	LogEvent(eventType, source, description string)
 	SendMessageToMember(targetID string, msg []byte)
 	Lock()
@@ -176,6 +177,90 @@ func (d *GossipDetector) handleJoin(newMemberID string) {
 	gossipMsg := models.Message{Type: models.GossipMsg, Payload: encodedPayload}
 	encodedMsg, _ := utils.Encode(gossipMsg)
 	d.node.SendMessageToMember(newMemberID, encodedMsg)
+}
+
+func (d *PingAckDetector) handleJoin(newMemberID string) {
+	d.node.Lock()
+
+	member, exists := d.node.GetMembershipList()[newMemberID]
+	now := time.Now()
+	created := false
+	rejoined := false
+
+	if !exists {
+		member = &models.Member{
+			ID:          newMemberID,
+			Status:      models.Alive,
+			LastUpdated: now,
+			Incarnation: 1,
+		}
+		d.node.GetMembershipList()[newMemberID] = member
+		created = true
+	} else {
+		wasAlive := member.Status == models.Alive
+		member.Status = models.Alive
+		member.LastUpdated = now
+		if !wasAlive {
+			member.Incarnation++
+			rejoined = true
+		}
+	}
+
+	shouldNotifyNewMember := created || rejoined
+	membershipSnapshot := d.node.GetMembershipList()
+	protocolName := ""
+	if getter, ok := d.node.(interface{ GetProtocol() string }); ok {
+		protocolName = getter.GetProtocol()
+	}
+	useSuspicion := d.node.UseSuspicion()
+
+	d.node.Unlock()
+
+	switch {
+	case created:
+		d.node.LogEvent("JOIN", d.node.GetSelfID(), fmt.Sprintf("New member %s joined", newMemberID))
+	case rejoined:
+		d.node.LogEvent("REJOIN", d.node.GetSelfID(), fmt.Sprintf("Member %s rejoined", newMemberID))
+	default:
+		return
+	}
+
+	if shouldNotifyNewMember {
+		payload := models.GossipPayload{
+			SourceID:       d.node.GetSelfID(),
+			MembershipList: membershipSnapshot,
+			Protocol:       protocolName,
+			UseSuspicion:   useSuspicion,
+		}
+		encodedPayload, err := utils.Encode(payload)
+		if err == nil {
+			gossipMsg := models.Message{Type: models.GossipMsg, Payload: encodedPayload}
+			encodedMsg, encodeErr := utils.Encode(gossipMsg)
+			if encodeErr == nil {
+				d.node.SendMessageToMember(newMemberID, encodedMsg)
+			} else {
+				d.node.LogEvent("ERROR", d.node.GetSelfID(), fmt.Sprintf("Failed to encode membership payload for %s: %v", newMemberID, encodeErr))
+			}
+		} else {
+			d.node.LogEvent("ERROR", d.node.GetSelfID(), fmt.Sprintf("Failed to encode gossip payload for %s: %v", newMemberID, err))
+		}
+	}
+
+	if d.node.GetIntroducer() == "" && (created || rejoined) {
+		joinMsg := models.Message{Type: models.Join, Payload: []byte(newMemberID)}
+		encoded, err := utils.Encode(joinMsg)
+		if err != nil {
+			d.node.LogEvent("ERROR", d.node.GetSelfID(), fmt.Sprintf("Failed to re-encode join for %s: %v", newMemberID, err))
+			return
+		}
+
+		for id, m := range d.node.GetMembershipList() {
+			if id == newMemberID || id == d.node.GetSelfID() || m.Status != models.Alive {
+				continue
+			}
+			d.node.SendMessageToMember(id, encoded)
+		}
+	}
 }
 
 // handleGossip merges an incoming membership list with the local one.

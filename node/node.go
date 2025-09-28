@@ -63,6 +63,10 @@ func (n *Node) GetSelfID() string {
 	return n.SelfID
 }
 
+func (n *Node) GetIntroducer() string {
+	return n.Introducer
+}
+
 // GetMembershipList returns the node's current view of the membership list.
 func (n *Node) GetMembershipList() map[string]*models.Member {
 	return n.MembershipList
