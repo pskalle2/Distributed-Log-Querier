@@ -5,7 +5,7 @@
 
 # --- Configuration ---
 SESSION_NAME="mp2"
-VM_USER="vmadhan2"
+VM_USER="$1"
 VM_DOMAIN_PREFIX="fa25-cs425-78"
 CS_DOMAIN=".cs.illinois.edu"
 
@@ -36,12 +36,13 @@ tmux select-pane -T "VM-${FIRST_VM}"
 for i in {1..3}; do
   vm_num=${INITIAL_VMS[$i]}
   SSH_CMD="ssh -t ${VM_USER}@${VM_DOMAIN_PREFIX}${vm_num}${CS_DOMAIN} '${REMOTE_CMD}'"
-  tmux split-window -h -c ~ "${SSH_CMD}"
-  tmux select-pane -T "VM-${vm_num}"
+  tmux split-window -t ${SESSION_NAME}:nodes -h -c ~ "${SSH_CMD}"
+  tmux select-pane -t ${SESSION_NAME}:nodes -T "VM-${vm_num}"
+  tmux select-layout -t ${SESSION_NAME}:nodes tiled
 done
 
-# Arrange the initial 4 panes into a 2x2 grid
-tmux select-layout -t $SESSION_NAME:nodes tiled
+# Ensure the initial 4 panes are balanced
+tmux select-layout -t ${SESSION_NAME}:nodes tiled
 
 # --- Create 5 More Panes After a Delay ---
 # Run this part in the background so 'tmux attach' can happen immediately
@@ -52,12 +53,13 @@ tmux select-layout -t $SESSION_NAME:nodes tiled
 
   for vm_num in "${LATER_VMS[@]}"; do
     SSH_CMD="ssh -t ${VM_USER}@${VM_DOMAIN_PREFIX}${vm_num}${CS_DOMAIN} '${REMOTE_CMD}'"
-    tmux split-window -v -c ~ "${SSH_CMD}"
-    tmux select-pane -T "VM-${vm_num}"
+    tmux split-window -t ${SESSION_NAME}:nodes -c ~ "${SSH_CMD}"
+    tmux select-pane -t ${SESSION_NAME}:nodes -T "VM-${vm_num}"
+    tmux select-layout -t ${SESSION_NAME}:nodes tiled
   done
 
-  # Rearrange all 9 panes into the best fit tiled layout
-  tmux select-layout -t $SESSION_NAME:nodes tiled
+  # Final layout balance after all panes are created
+  tmux select-layout -t ${SESSION_NAME}:nodes tiled
   echo "All VMs started and layout rearranged."
 
 } &
