@@ -11,12 +11,11 @@ import (
 
 // These constants define the timing parameters for the failure detection protocols.
 const (
-	ProtocolPeriod = 750 * time.Millisecond // Time between gossip/ping rounds.
-	AckTimeout     = 400 * time.Millisecond // Time to wait for an ACK in the PingAck protocol.
-	FailureTimeout = 3 * time.Second        // Time before a node is marked as failed/suspected.
-	CleanupTimeout = 6 * time.Second        // Time before a failed/left node is removed from the list.
+    ProtocolPeriod = 600 * time.Millisecond 
+    AckTimeout     = 400 * time.Millisecond
+    FailureTimeout = 2 * time.Second        
+    CleanupTimeout = 4 * time.Second        
 )
-
 // FailureDetector is an interface that allows for switching between protocols at runtime.
 type FailureDetector interface {
 	Run(stop <-chan struct{})
