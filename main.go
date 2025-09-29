@@ -14,21 +14,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
 	failuredetector "g78-mp2/failure_detector"
 )
 
-/* Entry point for the daemon, this is responsible for initializing the node and setting
+/* main: Entry point for the daemon, this is responsible for initializing the node and setting
 up the writing to the log file.
 */
 
 func main() {
-	//Setting up ports and command line arguments for the user
+	//Setting up ports and command line arguments for the user.
 	port_ := flag.Int("port", 5000, "Listening port number")
 	introducerAddr_ := flag.String("introducer", "", "Introducer address (optional, defaults based on IP)")
 	flag.Parse()
 
-	// Set up logging to a file in our directory
+	// Set up logging to a file in our directory.
 	flags_ := os.O_APPEND | os.O_CREATE | os.O_WRONLY
 	permissions_ := os.FileMode(0666)
 	logFile, err := os.OpenFile("./server/mp2.log", flags_, permissions_)
@@ -36,7 +35,7 @@ func main() {
 		log.Fatalf("Failed to open log file: %v", err)
 	}
 	defer logFile.Close()
-	logger := log.New(logFile, "", log.LstdFlags) //reroute logger to the log file rather than console
+	logger := log.New(logFile, "", log.LstdFlags) //Reroute logger to the log file rather than console.
 
 	introducerAddr := *introducerAddr_
 	const introducerIP = "172.22.95.188"
@@ -53,7 +52,7 @@ func main() {
 		}
 	}
 
-	// Create and start the node
+	// Create and start the node.
 	node, err := CreateNewNode(logger, introducerAddr, *port_)
 	if err != nil {
 		logger.Fatalf("Failed to create node: %v", err)
@@ -62,7 +61,7 @@ func main() {
 	inputHandler(node)
 }
 
-// Initializes a new Node with the given logger, introducer address, and port.
+// CreateNewNode:Initializes a new Node with the given logger, introducer address, and port.
 func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node, error) {
 	serverAddresses, err := net.ResolveUDPAddr("udp", fmt.Sprintf(":%d", port))
 	if err != nil {
@@ -90,7 +89,7 @@ func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node,
 	return node, nil
 }
 
-// handles user input commands in a loop
+// inputHandler: handles user input commands in a loop.
 func inputHandler(node *node.Node) {
 	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>, exit): ")
 	scanner := bufio.NewScanner(os.Stdin)
@@ -145,7 +144,7 @@ func inputHandler(node *node.Node) {
 	}
 }
 
-// starts the node
+// Begin: starts the node.
 func Begin(n *node.Node) {
 	n.LogEvent("INFO", n.SelfID, "Node starting with ID: "+n.SelfID)
 	if n.Introducer != "" {
@@ -157,7 +156,7 @@ func Begin(n *node.Node) {
 	DetectFailure(n)
 }
 
-// logic for a node joining the group
+// Join:logic for a node joining the group.
 func Join(n *node.Node) {
 	if n.Introducer == "" {
 		fmt.Println("This is the introducer node. Can not join another node.")
@@ -171,7 +170,7 @@ func Join(n *node.Node) {
 		n.StopDetector = make(chan struct{})
 		go DetectFailure(n)
 	default:
-		// Detector is running
+		// Detector is running.
 	}
 
 	oldID := n.SelfID
@@ -234,7 +233,7 @@ func Join(n *node.Node) {
 	fmt.Println("INFO: ", n.SelfID, "Join request sent to introducer:", n.Introducer)
 }
 
-// logic for switching the protocol and suspect mode
+// Switch:logic for switching the protocol and suspect mode.
 func Switch(n *node.Node, protocol, suspectMode string) {
 	if protocol != "ping" && protocol != "gossip" {
 		fmt.Println("Invalid protocol: Use 'ping' or 'gossip'.")
@@ -247,12 +246,12 @@ func Switch(n *node.Node, protocol, suspectMode string) {
 
 	n.Mu.Lock()
 
-	// Stop current detector
+	// Stop current detector.
 	if n.StopDetector != nil {
 		close(n.StopDetector)
 	}
 
-	// Update protocol settings
+	// Update protocol settings.
 	protocolName := "Gossip"
 	if protocol == "ping" {
 		protocolName = "PingAck"
@@ -271,17 +270,17 @@ func Switch(n *node.Node, protocol, suspectMode string) {
 
 	n.Mu.Unlock()
 
-	// Broadcast protocol switch to all nodes
+	// Broadcast protocol switch to all nodes.
 	n.BroadcastProtocolSwitch(protocolName, n.UseSus)
 
-	// Start new detector
+	// Start new detector.
 	go DetectFailure(n)
 
 	fmt.Printf("Switched to %s protocol with %s mode and broadcasted to all nodes.\n",
 		protocolName, suspectMode)
 }
 
-// starts the failure detection process based on the current protocol
+// DetectFailure: starts the failure detection process based on the current protocol.
 func DetectFailure(n *node.Node) {
 	n.Mu.Lock()
 	if n.Protocol == "PingAck" {
@@ -296,8 +295,7 @@ func DetectFailure(n *node.Node) {
 	detector.Run(stopChan)
 }
 
-// listens for incoming UDP messages and processes them
-// includes possibility of simulating message drops
+// Listen: listens for incoming UDP messages and processes them and includes possibility of simulating message drops.
 func Listen(n *node.Node) {
 	buf := make([]byte, 4096)
 	for {
@@ -321,7 +319,7 @@ func Listen(n *node.Node) {
 			continue
 		}
 
-		// Handle protocol switch messages directly at the node level
+		// Handle protocol switch messages directly at the node level.
 		if msg.Type == models.ProtocolSwitch {
 			n.HandleProtocolSwitch(msg.Payload)
 			continue
@@ -337,13 +335,13 @@ func Listen(n *node.Node) {
 	}
 }
 
-// handles a node leaving the group
+// Leave: handles a node leaving the group.
 func Leave(n *node.Node) {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
 	n.LogEvent("INFO: ", n.SelfID, "Leaving the group.")
 
-	// Stop the failure detector
+	// Stop the failure detector.
 	close(n.StopDetector)
 
 	self, ok := n.MembershipList[n.SelfID]
@@ -364,6 +362,7 @@ func Leave(n *node.Node) {
 	n.MembershipList = make(map[string]*models.Member)
 }
 
+// printMembershipList: prints the current membership list at this node.
 func PrintMembershipList(n *node.Node) {
 	n.Mu.RLock()
 	defer n.Mu.RUnlock()
@@ -375,10 +374,12 @@ func PrintMembershipList(n *node.Node) {
 	}
 }
 
+// printSelf: prints the unique ID of this node.
 func PrintSelf(n *node.Node) {
 	fmt.Printf("Node ID: %s\n", n.SelfID)
 }
 
+// DisplayProtocol shows the current protocol and mode of the node.
 func DisplayProtocol(n *node.Node) {
 	n.Mu.RLock()
 	defer n.Mu.RUnlock()
@@ -389,6 +390,7 @@ func DisplayProtocol(n *node.Node) {
 	fmt.Printf("Current Protocol: %s, Mode: %s\n", n.Protocol, mode_)
 }
 
+// DisplaySuspects lists all nodes currently marked as "Suspect".
 func DisplaySuspects(n *node.Node) {
 	n.Mu.RLock()
 	defer n.Mu.RUnlock()

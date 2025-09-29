@@ -74,6 +74,7 @@ func (d *GossipDetector) gossip() {
 	if len(targets) == 0 {
 		return
 	}
+	// Create and send gossip message.
 	payload := models.GossipPayload{SourceID: d.node.GetSelfID(), MembershipList: d.node.GetMembershipList()}
 	encodedPayload, _ := utils.Encode(payload)
 	gossipMsg := models.Message{Type: models.GossipMsg, Payload: encodedPayload}
@@ -95,6 +96,7 @@ func (d *GossipDetector) checkTimeouts() {
 			continue
 		}
 
+		// Handles transitions from Alive --> Suspect and Suspect --> Failed.
 		if d.node.UseSuspicion() {
 			if member.Status == models.Alive && now.Sub(member.LastUpdated) > FailureTimeout {
 				member.Status, member.LastUpdated = models.Suspect, now
@@ -115,14 +117,14 @@ func (d *GossipDetector) checkTimeouts() {
 			toCleanup = append(toCleanup, id)
 		}
 	}
+	// Cleanup failed state.
 	for _, id := range toCleanup {
 		delete(d.node.GetMembershipList(), id)
 		d.node.LogEvent("CLEANUP", d.node.GetSelfID(), fmt.Sprintf("Removed node %s", id))
 	}
 }
 
-// selectRandomTargets chooses k random peers to gossip to.
-// k = 3 in our design
+// selectRandomTargets chooses k random peers to gossip to. k = 3 in our design.
 func (d *GossipDetector) selectRandomTargets(k int) []string {
 	var candidates []string
 	for id, member := range d.node.GetMembershipList() {
@@ -164,7 +166,7 @@ func (d *GossipDetector) handleJoin(newMemberID string) {
 		d.node.GetMembershipList()[newMemberID] = &models.Member{ID: newMemberID, Status: models.Alive, LastUpdated: time.Now()}
 		d.node.LogEvent("JOIN", d.node.GetSelfID(), fmt.Sprintf("New member %s joined", newMemberID))
 	}
-	// Reply with the current membership list and protocol info
+	// Reply with the current membership list and protocol info.
 	payload := models.GossipPayload{
 		SourceID:       d.node.GetSelfID(),
 		MembershipList: d.node.GetMembershipList(),
@@ -177,6 +179,7 @@ func (d *GossipDetector) handleJoin(newMemberID string) {
 	d.node.SendMessageToMember(newMemberID, encodedMsg)
 }
 
+// handleJoin is for the introducer to add a new node and send it the member list.
 func (d *PingAckDetector) handleJoin(newMemberID string) {
 	d.node.Lock()
 
@@ -199,7 +202,7 @@ func (d *PingAckDetector) handleJoin(newMemberID string) {
 		member.Status = models.Alive
 		member.LastUpdated = now
 		if !wasAlive {
-			member.Incarnation++
+			member.Incarnation++ // Rejoining node increments incarnation to invalidate old state.
 			rejoined = true
 		}
 	}
@@ -214,6 +217,7 @@ func (d *PingAckDetector) handleJoin(newMemberID string) {
 
 	d.node.Unlock()
 
+	// Non-introducer nodes replay join so the new members can reach every node in the group.
 	switch {
 	case created:
 		d.node.LogEvent("JOIN", d.node.GetSelfID(), fmt.Sprintf("New member %s joined", newMemberID))
@@ -313,10 +317,10 @@ func (d *GossipDetector) handleLeave(memberID string) {
 // PingAckDetector implements failure detection using direct Ping-Ack probing.
 type PingAckDetector struct {
 	*GossipDetector
-	pingList     []string
-	pingIndex    int
-	pendingPings map[string]chan bool // Track pending ACKs
-	pingMutex    sync.RWMutex         // Protect pendingPings map
+	pingList     []string             // List of members to ping.
+	pingIndex    int                  // Index of next member to ping.
+	pendingPings map[string]chan bool // Track pending ACKs.
+	pingMutex    sync.RWMutex         // Protect pendingPings map.
 }
 
 // NewPingAckDetector creates a new PingAckDetector.
@@ -359,7 +363,7 @@ func (d *PingAckDetector) HandleMessage(msg models.Message) {
 	case models.Leave:
 		d.handleLeave(string(msg.Payload))
 	case models.ProtocolSwitch:
-		// Forward to node for handling
+		// Forward to node for handling.
 		if nodeHandler, ok := d.node.(interface{ HandleProtocolSwitch([]byte) }); ok {
 			nodeHandler.HandleProtocolSwitch(msg.Payload)
 		} else {
@@ -371,7 +375,7 @@ func (d *PingAckDetector) HandleMessage(msg models.Message) {
 // handleAck processes an ACK, refuting suspicion.
 func (d *PingAckDetector) handleAck(senderID string) {
 
-	// Signal any pending timeout goroutine
+	// Signal any pending timeout goroutine.
 	d.pingMutex.Lock()
 	if ackChan, exists := d.pendingPings[senderID]; exists {
 		select {
@@ -389,13 +393,13 @@ func (d *PingAckDetector) handleAck(senderID string) {
 	memberList := d.node.GetMembershipList()
 	if member, exists := memberList[senderID]; exists {
 
-		// Cancel any existing suspect timer
+		// Cancel any existing suspect timer.
 		if member.GetSuspectTimer() != nil {
 			member.GetSuspectTimer().Stop()
 			member.SetSuspectTimer(nil)
 		}
 
-		// Update member status and timestamp
+		// Update member status and timestamp.
 		member.Status = models.Alive
 		member.LastUpdated = time.Now()
 	} else {
@@ -411,7 +415,7 @@ func (d *PingAckDetector) pingNext() {
 	if d.pingIndex >= len(d.pingList) {
 		d.pingList = nil
 		for id, member := range d.node.GetMembershipList() {
-			// Include alive and suspected members, but not self, failed, or left members
+			// Include alive and suspected members, but not self, failed, or left members.
 			if id != d.node.GetSelfID() && (member.Status == models.Alive || member.Status == models.Suspect) {
 				d.pingList = append(d.pingList, id)
 			}
@@ -427,7 +431,7 @@ func (d *PingAckDetector) pingNext() {
 	targetID := d.pingList[d.pingIndex]
 	d.pingIndex++
 
-	// Check if member exists and is still valid to ping
+	// Check if member exists and is still valid to ping.
 	memberList := d.node.GetMembershipList()
 	if member, exists := memberList[targetID]; !exists || (member.Status != models.Alive && member.Status != models.Suspect) {
 		d.node.Unlock()
@@ -436,17 +440,17 @@ func (d *PingAckDetector) pingNext() {
 
 	d.node.Unlock()
 
-	// Set up ACK waiting mechanism
+	// Set up ACK waiting mechanism.
 	ackReceived := make(chan bool, 1)
 	d.pingMutex.Lock()
 	d.pendingPings[targetID] = ackReceived
 	d.pingMutex.Unlock()
 
-	// Send ping
+	// Send ping.
 	pingMsg := models.Message{Type: models.Ping, Payload: []byte(d.node.GetSelfID())}
 	encodedMsg, err := utils.Encode(pingMsg)
 	if err != nil {
-		// Clean up pending ping
+		// Clean up pending ping.
 		d.pingMutex.Lock()
 		delete(d.pendingPings, targetID)
 		d.pingMutex.Unlock()
@@ -455,7 +459,7 @@ func (d *PingAckDetector) pingNext() {
 
 	d.node.SendMessageToMember(targetID, encodedMsg)
 
-	// Set up timeout goroutine
+	// Set up timeout goroutine.
 	go func() {
 		timer := time.NewTimer(AckTimeout)
 		defer timer.Stop()
@@ -467,12 +471,12 @@ func (d *PingAckDetector) pingNext() {
 			d.pingMutex.Unlock()
 			d.handleAckTimeout(targetID)
 		case <-ackReceived:
-			// ACK was received, no timeout action needed
+			// ACK was received, no timeout action needed.
 		}
 	}()
 }
 
-// handleAckTimeout handles the case when no ACK is received within the timeout
+// handleAckTimeout handles the case when no ACK is received within the timeout.
 func (d *PingAckDetector) handleAckTimeout(targetID string) {
 	d.node.Lock()
 	defer d.node.Unlock()
@@ -489,7 +493,7 @@ func (d *PingAckDetector) handleAckTimeout(targetID string) {
 			member.Status = models.Suspect
 			member.LastUpdated = time.Now()
 
-			// Set up timer to move to failed after FailureTimeout
+			// Set up timer to move to failed after FailureTimeout.
 			suspectTimer := time.AfterFunc(FailureTimeout, func() {
 				d.handleSuspectTimeout(targetID)
 			})
@@ -497,7 +501,7 @@ func (d *PingAckDetector) handleAckTimeout(targetID string) {
 
 			d.node.LogEvent("SUSPECT", targetID, "No ACK received, member suspected")
 		} else if member.Status == models.Suspect {
-			// Already suspected, mark as failed
+			// Already suspected, mark as failed.
 			member.Status = models.Failed
 			member.LastUpdated = time.Now()
 			if member.GetSuspectTimer() != nil {
@@ -508,7 +512,7 @@ func (d *PingAckDetector) handleAckTimeout(targetID string) {
 			d.node.LogEvent("FAILED", targetID, "Member failed after suspicion period")
 		}
 	} else {
-		// No suspicion - mark directly as failed
+		// No suspicion, mark directly as failed.
 		member.Status = models.Failed
 		member.LastUpdated = time.Now()
 
@@ -516,7 +520,7 @@ func (d *PingAckDetector) handleAckTimeout(targetID string) {
 	}
 }
 
-// handleSuspectTimeout handles when a suspected member times out
+// handleSuspectTimeout handles when a suspected member times out.
 func (d *PingAckDetector) handleSuspectTimeout(targetID string) {
 	d.node.Lock()
 	defer d.node.Unlock()

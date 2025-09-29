@@ -60,10 +60,12 @@ type ProtocolSwitchPayload struct {
 	UseSuspicion bool
 }
 
+// GetSuspectTimer returns the suspect timer for the member.
 func (m *Member) GetSuspectTimer() *time.Timer {
 	return m.suspectTimer
 }
 
+// SetSuspectTimer sets the suspect timer for the member.
 func (m *Member) SetSuspectTimer(t *time.Timer) {
 	m.suspectTimer = t
 }

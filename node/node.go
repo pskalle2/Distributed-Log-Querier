@@ -64,6 +64,7 @@ func (n *Node) GetSelfID() string {
 	return n.SelfID
 }
 
+// GetIntroducer returns the introducer's address.
 func (n *Node) GetIntroducer() string {
 	return n.Introducer
 }
@@ -150,7 +151,7 @@ func (n *Node) RUnlock() {
 	n.Mu.RUnlock()
 }
 
-// BroadcastProtocolSwitch sends protocol switch message to all alive members
+// BroadcastProtocolSwitch sends protocol switch message to all alive members.
 func (n *Node) BroadcastProtocolSwitch(protocol string, useSuspicion bool) {
 	n.Mu.RLock()
 	defer n.Mu.RUnlock()
@@ -189,7 +190,7 @@ func (n *Node) BroadcastProtocolSwitch(protocol string, useSuspicion bool) {
 	n.logEvent("PROTOCOL_SWITCH_SENT", n.SelfID, fmt.Sprintf("Protocol switch broadcast sent to %d members", memberCount))
 }
 
-// HandleProtocolSwitch processes incoming protocol switch messages
+// HandleProtocolSwitch processes incoming protocol switch messages.
 func (n *Node) HandleProtocolSwitch(payloadBytes []byte) {
 
 	payload, err := utils.DecodeProtocolSwitchPayload(payloadBytes)
@@ -197,7 +198,7 @@ func (n *Node) HandleProtocolSwitch(payloadBytes []byte) {
 		n.logEvent("ERROR", n.SelfID, "Failed to decode protocol switch payload")
 		return
 	}
-	// Don't process our own protocol switch messages
+	// Don't process our own protocol switch message.s
 	if payload.SourceID == n.SelfID {
 		return
 	}
@@ -205,7 +206,7 @@ func (n *Node) HandleProtocolSwitch(payloadBytes []byte) {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
 
-	// Stop current detector
+	// Stop current detector.
 	if n.StopDetector != nil {
 		close(n.StopDetector)
 	}
@@ -221,14 +222,14 @@ func (n *Node) HandleProtocolSwitch(payloadBytes []byte) {
 		}
 	}
 
-	// Start new detector based on the switched protocol
+	// Start new detector based on the switched protocol.
 	if n.Protocol == "PingAck" {
 		n.Detector = failuredetector.NewPingAckDetector(n)
 	} else {
 		n.Detector = failuredetector.NewGossipDetector(n)
 	}
 
-	// Start the new detector
+	// Start the new detector.
 	go n.Detector.Run(n.StopDetector)
 
 	suspectModeStr := "nosuspect"
