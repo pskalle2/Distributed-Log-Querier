@@ -9,20 +9,20 @@ import (
 	"time"
 )
 
-// These constants define the timing parameters for the failure detection protocols.
+// The timing parameters for the failure detection protocols.
 const (
     ProtocolPeriod = 600 * time.Millisecond 
     AckTimeout     = 400 * time.Millisecond
     FailureTimeout = 2 * time.Second        
     CleanupTimeout = 4 * time.Second        
 )
-// FailureDetector is an interface that allows for switching between protocols at runtime.
+// Interface that allows for switching between protocols at runtime.
 type FailureDetector interface {
 	Run(stop <-chan struct{})
 	HandleMessage(msg models.Message)
 }
 
-// NodeCommunicator defines the methods a node must implement for the detector to use it.
+// Defines the methods a node must implement for the detector to use it.
 type NodeCommunicator interface {
 	GetSelfID() string
 	GetMembershipList() map[string]*models.Member
@@ -96,17 +96,15 @@ func (d *GossipDetector) checkTimeouts() {
 		}
 
 		if d.node.UseSuspicion() {
-			// Logic WITH suspicion
 			if member.Status == models.Alive && now.Sub(member.LastUpdated) > FailureTimeout {
 				member.Status, member.LastUpdated = models.Suspect, now
 				d.node.LogEvent("SUSPECT", d.node.GetSelfID(), fmt.Sprintf("Node %s suspected", id))
-				fmt.Printf("[SUSPICION] Node %s is suspected by %s\n", id, d.node.GetSelfID()) // Mandatory stdout
+				fmt.Printf("[SUSPICION] Node %s is suspected by %s\n", id, d.node.GetSelfID())
 			} else if member.Status == models.Suspect && now.Sub(member.LastUpdated) > FailureTimeout {
 				member.Status, member.LastUpdated = models.Failed, now
 				d.node.LogEvent("FAIL", d.node.GetSelfID(), fmt.Sprintf("Node %s marked as failed", id))
 			}
 		} else {
-			// Logic WITHOUT suspicion
 			if member.Status == models.Alive && now.Sub(member.LastUpdated) > FailureTimeout {
 				member.Status, member.LastUpdated = models.Failed, now
 				d.node.LogEvent("FAIL", d.node.GetSelfID(), fmt.Sprintf("Node %s marked as failed (no suspicion)", id))
@@ -124,6 +122,7 @@ func (d *GossipDetector) checkTimeouts() {
 }
 
 // selectRandomTargets chooses k random peers to gossip to.
+// k = 3 in our design
 func (d *GossipDetector) selectRandomTargets(k int) []string {
 	var candidates []string
 	for id, member := range d.node.GetMembershipList() {
@@ -312,7 +311,6 @@ func (d *GossipDetector) handleLeave(memberID string) {
 }
 
 // PingAckDetector implements failure detection using direct Ping-Ack probing.
-// It embeds GossipDetector to reuse its logic for Join, Leave, and initial state exchange.
 type PingAckDetector struct {
 	*GossipDetector
 	pingList     []string
@@ -464,7 +462,6 @@ func (d *PingAckDetector) pingNext() {
 
 		select {
 		case <-timer.C:
-			// Clean up pending ping
 			d.pingMutex.Lock()
 			delete(d.pendingPings, targetID)
 			d.pingMutex.Unlock()

@@ -90,8 +90,9 @@ func CreateNewNode(logger *log.Logger, introducer string, port int) (*node.Node,
 	return node, nil
 }
 
+// handles user input commands in a loop
 func inputHandler(node *node.Node) {
-	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>) exit: ")
+	fmt.Println("Enter commands (list_mem, list_self, join, leave, display_suspects, switch <protocol> <mode>, display_protocol, drop_rate <rate>, exit): ")
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		input := scanner.Text()
@@ -144,6 +145,7 @@ func inputHandler(node *node.Node) {
 	}
 }
 
+// starts the node
 func Begin(n *node.Node) {
 	n.LogEvent("INFO", n.SelfID, "Node starting with ID: "+n.SelfID)
 	if n.Introducer != "" {
@@ -155,6 +157,7 @@ func Begin(n *node.Node) {
 	DetectFailure(n)
 }
 
+// logic for a node joining the group
 func Join(n *node.Node) {
 	if n.Introducer == "" {
 		fmt.Println("This is the introducer node. Can not join another node.")
@@ -231,6 +234,7 @@ func Join(n *node.Node) {
 	fmt.Println("INFO: ", n.SelfID, "Join request sent to introducer:", n.Introducer)
 }
 
+// logic for switching the protocol and suspect mode
 func Switch(n *node.Node, protocol, suspectMode string) {
 	if protocol != "ping" && protocol != "gossip" {
 		fmt.Println("Invalid protocol: Use 'ping' or 'gossip'.")
@@ -277,6 +281,7 @@ func Switch(n *node.Node, protocol, suspectMode string) {
 		protocolName, suspectMode)
 }
 
+// starts the failure detection process based on the current protocol
 func DetectFailure(n *node.Node) {
 	n.Mu.Lock()
 	if n.Protocol == "PingAck" {
@@ -291,6 +296,8 @@ func DetectFailure(n *node.Node) {
 	detector.Run(stopChan)
 }
 
+// listens for incoming UDP messages and processes them
+// includes possibility of simulating message drops
 func Listen(n *node.Node) {
 	buf := make([]byte, 4096)
 	for {
@@ -330,6 +337,7 @@ func Listen(n *node.Node) {
 	}
 }
 
+// handles a node leaving the group
 func Leave(n *node.Node) {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()

@@ -27,6 +27,7 @@ func Encode(data any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Decode deserializes a byte slice into a Message struct
 func Decode(data []byte) (models.Message, error) {
 	var msg models.Message
 	buf := bytes.NewBuffer(data)
